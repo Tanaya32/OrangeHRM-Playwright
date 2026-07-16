@@ -30,6 +30,11 @@ class PIMPage {
             .locator('input');
     }
 
+    async goto() {
+        // Authenticated session lets us open PIM > Employee List directly.
+        await this.page.goto('/web/index.php/pim/viewEmployeeList', { waitUntil: 'domcontentloaded' });
+    }
+
     async expectPIMPageLoaded() {
         await expect(this.employeeInfoHeader).toBeVisible({ timeout: 15000 });
     }

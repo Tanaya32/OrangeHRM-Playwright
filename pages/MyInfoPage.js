@@ -32,6 +32,14 @@ class MyInfoPage {
             .locator('input');
     }
 
+    async goto() {
+        // My Info resolves to /pim/viewPersonalDetails/empNumber/<n>, where the
+        // number is user-specific. Landing on the dashboard (already
+        // authenticated) and clicking the menu is the robust, id-agnostic route.
+        await this.page.goto('/web/index.php/dashboard/index', { waitUntil: 'domcontentloaded' });
+        await this.page.getByRole('link', { name: 'My Info' }).click();
+    }
+
     async expectMyInfoLoaded() {
         await expect(this.personalDetailsHeader).toBeVisible({ timeout: 15000 });
     }

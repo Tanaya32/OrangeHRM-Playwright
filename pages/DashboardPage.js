@@ -25,6 +25,12 @@ class DashboardPage {
         this.logoutButton = page.getByRole('menuitem', { name: 'Logout' });
     }
 
+    async goto() {
+        // With an authenticated session (storageState) we can land on the
+        // dashboard directly instead of driving the login form.
+        await this.page.goto('/web/index.php/dashboard/index', { waitUntil: 'domcontentloaded' });
+    }
+
     async expectDashboardLoaded() {
         await expect(this.dashboardTitle).toBeVisible({ timeout: 15000 });
     }

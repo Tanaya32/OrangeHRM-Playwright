@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "test": "playwright test",
-    "test:chrome": "playwright test --project=\"Google Chrome\"",
+    "test:chromium": "playwright test --project=chromium",
     "test:firefox": "playwright test --project=firefox",
     "test:webkit": "playwright test --project=webkit",
     "test:headed": "playwright test --headed",
@@ -26,9 +26,7 @@
     "test": "tests"
   },
   "dependencies": {
-    "@jitsi/robotjs": "^0.6.24",
     "playwright": "^1.61.1",
-    "playwright-core": "^1.61.1",
-    "undici-types": "^8.3.0"
+    "playwright-core": "^1.61.1"
   }
 }

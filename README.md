@@ -2,7 +2,9 @@
 
 End-to-end UI test suite for the [OrangeHRM demo application](https://opensource-demo.orangehrmlive.com/), built with [Playwright](https://playwright.dev/) and the **Page Object Model**.
 
-The suite covers **19 tests** across Login, Dashboard, Admin, PIM, and My Info, and runs against **Chrome, Firefox, and WebKit** (57 test executions total).
+The suite covers **19 tests** across Login, Dashboard, Admin, PIM, and My Info, and runs against **Chromium, Firefox, and WebKit** (57 test executions total).
+
+It authenticates **once** via a `setup` project, persists the session with `storageState`, and reuses it across every test through **Playwright fixtures** — so tests start directly on the Dashboard, Admin, PIM, or My Info page instead of driving the login form each time. All three browsers run **fully in parallel**.
 
 ---
 
@@ -41,22 +43,26 @@ Automation/
 ├── .github/
 │   └── workflows/
 │       └── playwright.yml       # CI pipeline
-├── pages/                       # Page Objects — locators + actions
+├── pages/                       # Page Objects — locators + actions + goto()
 │   ├── LoginPage.js
 │   ├── DashboardPage.js
 │   ├── AdminPage.js
 │   ├── PIMPage.js
 │   └── MyInfoPage.js
+├── fixtures/
+│   └── pages.js                 # Authenticated page-object fixtures
 ├── tests/                       # Specs — assertions only
-│   ├── login.spec.js
+│   ├── auth.setup.js            # Logs in once → writes storageState
+│   ├── login.spec.js            # Unauthenticated: login / logout lifecycle
 │   ├── dashboard.spec.js
 │   ├── admin.spec.js
 │   ├── pim.spec.js
 │   └── myinfo.spec.js
+├── playwright/
+│   └── .auth/user.json          # Saved session (git-ignored, generated)
 ├── test-data/
 │   └── loginData.json           # Externalised credentials / test data
-├── playwright.config.js         # Browsers, retries, timeouts, baseURL
-├── Manual testing.md            # QA fundamentals study notes
+├── playwright.config.js         # Browsers, projects, storageState, retries, timeouts
 └── package.json
 ```
 
@@ -73,18 +79,16 @@ The separation is deliberate: **`pages/` knows *how* to interact with the app, `
 npm install
 
 # 2. Install the browsers Playwright drives
-npx playwright install --with-deps chrome firefox webkit
+npx playwright install --with-deps chromium firefox webkit
 ```
-
-> `chrome` (rather than plain `chromium`) is required because the `Google Chrome` project uses the **branded Chrome channel**.
 
 ---
 
 ## Running Tests
 
 ```bash
-npm test                  # Full suite, all 3 browsers
-npm run test:chrome       # Google Chrome only
+npm test                  # Full suite, all 3 browsers in parallel
+npm run test:chromium     # Chromium only
 npm run test:firefox      # Firefox only
 npm run test:webkit       # WebKit only
 
@@ -99,7 +103,7 @@ Run a single file or a single test:
 
 ```bash
 npx playwright test admin.spec.js
-npx playwright test admin.spec.js --project="Google Chrome"
+npx playwright test admin.spec.js --project=chromium
 npx playwright test -g "Valid Login"
 ```
 
@@ -111,8 +115,8 @@ Tests run **headed locally** (so you can watch them) and **headless on CI** auto
 
 | Spec | Tests | What it verifies |
 | --- | :---: | --- |
-| `login.spec.js` | 2 | Valid login reaches the dashboard; invalid login shows `Invalid credentials` |
-| `dashboard.spec.js` | 3 | Dashboard renders; Admin module opens; logout returns to the login page |
+| `login.spec.js` | 3 | Valid login reaches the dashboard; invalid login shows `Invalid credentials`; logout returns to the login page |
+| `dashboard.spec.js` | 2 | Dashboard renders; Admin module opens |
 | `admin.spec.js` | 5 | System Users page loads; search by valid and invalid username; filter by Admin role; Reset clears the form |
 | `pim.spec.js` | 4 | Employee List loads; search by invalid Employee Id; Reset clears the form; Add Employee opens the form |
 | `myinfo.spec.js` | 5 | Personal Details loads and is pre-filled; Contact Details, Emergency Contacts, and Job tabs each navigate correctly |
@@ -150,13 +154,11 @@ class AdminPage {
 }
 ```
 
-Which keeps the specs readable and declarative:
+Which — combined with the fixtures below — keeps the specs readable and declarative. The `adminPage` fixture already delivered an authenticated page sitting on Admin > System Users:
 
 ```js
 // tests/admin.spec.js
-test('Search user by invalid username shows no records', async ({ page }) => {
-    const adminPage = new AdminPage(page);
-
+test('Search user by invalid username shows no records', async ({ adminPage }) => {
     await adminPage.searchByUsername('NoSuchUser123');
 
     await adminPage.expectNoRecordsFound();
@@ -179,6 +181,38 @@ fieldInput(label) {
 ```
 
 This is resilient to layout changes and reads the way a user thinks ("the Username box").
+
+---
+
+## Authentication & Fixtures
+
+Logging in through the UI before every test is the single biggest cost in a suite like this. Instead, we log in **once** and reuse the session everywhere.
+
+**1. `setup` project — [`tests/auth.setup.js`](tests/auth.setup.js)**
+Runs before the browser projects, performs one real UI login, and saves cookies + localStorage:
+
+```js
+await page.context().storageState({ path: 'playwright/.auth/user.json' });
+```
+
+**2. Every browser project loads that state** ([`playwright.config.js`](playwright.config.js)):
+
+```js
+{ name: 'chromium', use: { ...devices['Desktop Chrome'], storageState: STORAGE_STATE }, dependencies: ['setup'] }
+```
+
+**3. Fixtures start each test on the right page** — [`fixtures/pages.js`](fixtures/pages.js) extends `test` with `dashboardPage`, `adminPage`, `pimPage`, and `myInfoPage`. Each fixture navigates directly to its module and asserts it loaded, so specs contain **zero** login or menu boilerplate:
+
+```js
+adminPage: async ({ page }, use) => {
+    const adminPage = new AdminPage(page);
+    await adminPage.goto();                 // straight to /admin/viewSystemUsers
+    await adminPage.expectAdminPageLoaded();
+    await use(adminPage);
+},
+```
+
+> **Login/logout are the exception.** `login.spec.js` opts out of the shared session (`test.use({ storageState: { cookies: [], origins: [] } })`) because it must exercise the auth flow from scratch. Logout lives here too — running it against its own fresh session means it never invalidates the shared `storageState` that the parallel tests depend on.
 
 ## Headed vs Headless Mode
 
@@ -213,38 +247,6 @@ headless: process.env.CI ? true : false
 This automatically runs tests in **headed mode locally** and **headless mode in CI environments**.
 
 ---
-
-## Configuration Notes
-
-Two settings in [`playwright.config.js`](playwright.config.js) look unusual and are **deliberate**. Both exist because the OrangeHRM demo is a *single shared account*, not because of anything in the test code.
-
-### 1. Serial execution — `fullyParallel: false`, `workers: 1`
-
-The demo **invalidates concurrent sessions for the same user**. Running three browsers in parallel meant each new login killed the others' sessions, and tests would randomly bounce back to `/auth/login` mid-run.
-
-Running one worker keeps exactly **one active session at a time**, which makes the suite deterministic.
-
-> Pointing this suite at your own OrangeHRM instance? Set `fullyParallel: true` and remove the `workers` cap — the runtime drops dramatically.
-
-### 2. Firefox DNS preferences
-
-```js
-launchOptions: {
-    firefoxUserPrefs: {
-        'network.trr.mode': 5,       // disable DNS-over-HTTPS
-        'network.dns.disableIPv6': true,
-    },
-}
-```
-
-Firefox resolves hostnames via **DNS-over-HTTPS**, independently of the OS resolver. On networks that block DoH, this surfaces as `NS_ERROR_UNKNOWN_HOST` even though the site resolves fine everywhere else on the machine. Mode `5` forces Firefox to use the system resolver.
-
-### 3. `retries: 2`
-
-The public demo is rate-limited and occasionally throttles the ~19 logins a full run performs. Retries absorb these environmental blips so genuine regressions stay visible.
-
----
-
 ## Reports & Debugging
 
 An HTML report is generated on every run:

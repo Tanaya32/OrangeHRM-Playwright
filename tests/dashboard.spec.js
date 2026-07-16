@@ -1,44 +1,21 @@
-const { test, expect } = require('@playwright/test');
-
-const LoginPage = require('../pages/LoginPage');
-const DashboardPage = require('../pages/DashboardPage');
-const loginData = require('../test-data/loginData.json');
+const { test, expect } = require('../fixtures/pages');
 
 test.describe('Dashboard Tests', () => {
 
-    test.beforeEach(async ({ page }) => {
-        const loginPage = new LoginPage(page);
+    // The `dashboardPage` fixture starts already authenticated (shared
+    // storageState) and lands on the dashboard — no per-test login.
+    //
+    // Logout lives in login.spec.js: it must run against its own fresh session
+    // so it never invalidates the shared storageState used by parallel tests.
 
-        await loginPage.navigate();
-        await loginPage.login(
-            loginData.validUser.username,
-            loginData.validUser.password
-        );
-
-        // Ensure login completed before the test body runs.
-        await expect(page).toHaveURL(/dashboard/);
-    });
-
-    test('Verify Dashboard is displayed', async ({ page }) => {
-        const dashboardPage = new DashboardPage(page);
-
+    test('Verify Dashboard is displayed', async ({ dashboardPage }) => {
         await dashboardPage.expectDashboardLoaded();
     });
 
-    test('Open Admin Module', async ({ page }) => {
-        const dashboardPage = new DashboardPage(page);
-
+    test('Open Admin Module', async ({ page, dashboardPage }) => {
         await dashboardPage.openAdmin();
 
         await expect(page).toHaveURL(/admin/);
-    });
-
-    test('Logout Successfully', async ({ page }) => {
-        const dashboardPage = new DashboardPage(page);
-
-        await dashboardPage.logout();
-
-        await expect(page).toHaveURL(/auth\/login/);
     });
 
 });

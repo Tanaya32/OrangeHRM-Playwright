@@ -38,6 +38,11 @@ class AdminPage {
             .locator('.oxd-select-text');
     }
 
+    async goto() {
+        // Authenticated session lets us open Admin > System Users directly.
+        await this.page.goto('/web/index.php/admin/viewSystemUsers', { waitUntil: 'domcontentloaded' });
+    }
+
     async expectAdminPageLoaded() {
         await expect(this.systemUsersHeader).toBeVisible({ timeout: 15000 });
     }
